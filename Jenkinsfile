@@ -1,7 +1,12 @@
+properties([
+  disableConcurrentBuilds(),
+  pipelineTriggers([githubPush()])
+])
+
 node {
   try{
     stage('CheckOut'){
-      checkout([$class: 'GitSCM', branches: [[name: '*/master']], doGenerateSubmoduleConfigurations: false, extensions: [[$class: 'SubmoduleOption', disableSubmodules: false, parentCredentials: false, recursiveSubmodules: true, reference: '', trackingSubmodules: false]], submoduleCfg: [], userRemoteConfigs: [[url: 'https://github.com/southernwind/HomeDashboardBackend']]])
+      checkout([$class: 'GitSCM', branches: [[name: '*/master']], doGenerateSubmoduleConfigurations: false, extensions: [[$class: 'SubmoduleOption', disableSubmodules: false, parentCredentials: false, recursiveSubmodules: true, reference: '', trackingSubmodules: false]], submoduleCfg: [], userRemoteConfigs: [[url: 'https://github.com/xm-i/HomeDashboardBackend']]])
     }
 
     stage('Configuration'){
@@ -14,16 +19,15 @@ node {
 
     withCredentials( \
         bindings: [sshUserPrivateKey( \
-          credentialsId: 'ac005f9d-9b4b-496f-873c-1c610df01c03', \
-          keyFileVariable: 'SSH_KEY', \
-          usernameVariable: 'SSH_USER')]) {
+          credentialsId: '02c7532f-3df9-4393-bddb-eca365b6fef9', \
+          keyFileVariable: 'SSH_KEY')]) {
 
       stage('Deploy'){
-        sh 'scp -pr -i ${SSH_KEY} ./Back/bin/Release/net10.0/* ${SSH_USER}@home-server.internal:/opt/back-end-api-service'
+        sh 'scp -pr -i ${SSH_KEY} ./Back/bin/Release/net10.0/* root@dashboard-ap.internal:/opt/back-end-api-service'
       }
 
       stage('Restart'){
-        sh 'ssh home-server.internal -t -l ${SSH_USER} -i ${SSH_KEY} sudo service back_end_api restart'
+        sh 'ssh -i ${SSH_KEY} root@dashboard-ap.internal service back_end_api restart'
       }
     }
 
@@ -38,5 +42,6 @@ node {
         color: 'danger',
         message: "ダッシュボード(BackEndApi)のデプロイに失敗しました。"
       )
+      throw e
   }
 }
