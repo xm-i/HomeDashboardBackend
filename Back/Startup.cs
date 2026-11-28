@@ -6,7 +6,6 @@ using System.Linq;
 using Back.Hubs;
 using Back.Models.ElectricPower;
 using Back.Models.Financial;
-using Back.Models.HealthCheck;
 using Back.Models.Kitchen;
 using Back.Models.Network;
 using Back.Models.Palmie;
@@ -87,7 +86,6 @@ public class Startup {
 		services.AddTransient<NetworkModel>();
 		services.AddTransient<KitchenModel>();
 		services.AddTransient<PalmieModel>();
-		services.AddTransient<HealthCheckModel>();
 	}
 
 	// This method gets called by the runtime. Use this method to configure the HTTP request pipeline.

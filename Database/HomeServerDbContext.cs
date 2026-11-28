@@ -147,22 +147,6 @@ public class HomeServerDbContext(DbContextOptions options) : DbContext(options) 
 	} = null!;
 
 	/// <summary>
-	/// ヘルスチェック対象
-	/// </summary>
-	public DbSet<HealthCheckTarget> HealthCheckTargets {
-		get;
-		set;
-	} = null!;
-
-	/// <summary>
-	/// ヘルスチェック結果
-	/// </summary>
-	public DbSet<HealthCheckResult> HealthCheckResults{
-		get;
-		set;
-	} = null!;
-
-	/// <summary>
 	/// DBモデル設定
 	/// </summary>
 	/// <param name="modelBuilder">ModelBuilder</param>
@@ -193,10 +177,6 @@ public class HomeServerDbContext(DbContextOptions options) : DbContext(options) 
 			// マテリアライズドビューとしてマッピング（EnsureCreated でテーブル作成をスキップ）
 			entity.ToView("DailyAssetProgresses");
 		});
-		modelBuilder.Entity<HealthCheckTarget>().HasKey(x => x.HealthCheckTargetId);
-		modelBuilder.Entity<HealthCheckTarget>().Property(x => x.HealthCheckTargetId).ValueGeneratedOnAdd();
-		modelBuilder.Entity<HealthCheckResult>().HasKey(x => x.HealthCheckResultId);
-		modelBuilder.Entity<HealthCheckResult>().Property(x => x.HealthCheckResultId).ValueGeneratedOnAdd();
 
 		modelBuilder.Entity<InvestmentProductAmount>()
 			.HasOne(x => x.InvestmentProduct)
@@ -231,11 +211,6 @@ public class HomeServerDbContext(DbContextOptions options) : DbContext(options) 
 		modelBuilder.Entity<DailyAssetProgress>()
 			.HasOne(x => x.InvestmentProduct)
 			.WithMany(x => x.DailyAssetProgresses)
-			.OnDelete(DeleteBehavior.Restrict);
-
-		modelBuilder.Entity<HealthCheckResult>()
-			.HasOne(x => x.HealthCheckTarget)
-			.WithMany(x => x.HealthCheckResults)
 			.OnDelete(DeleteBehavior.Restrict);
 
 	}
