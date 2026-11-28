@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 
 using Back.Hubs;
-using Back.Models.Common;
 using Back.Models.ElectricPower;
 using Back.Models.Financial;
 using Back.Models.HealthCheck;
@@ -83,7 +82,6 @@ public class Startup {
 		});
 		services.AddHttpClient();
 
-		services.AddSingleton<Updater>();
 		services.AddTransient<FinancialModel>();
 		services.AddTransient<ElectricPowerModel>();
 		services.AddTransient<NetworkModel>();

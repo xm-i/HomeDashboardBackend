@@ -70,14 +70,4 @@ public class NetworkApiController(NetworkModel networkModel) : ControllerBase {
 	public async Task<JsonResult> GetDhcpLeases() {
 		return new JsonResult(await this._networkModel.GetDhcpLeasesAsync());
 	}
-
-	/// <summary>
-	/// dnsmasq.leasesファイルの取得
-	/// </summary>
-	/// <returns>更新キー</returns>
-	[HttpPost]
-	[ActionName("post-update-vendor-list-request")]
-	public JsonResult PostUpdateVendorListRequest() {
-		return new JsonResult(this._networkModel.UpdateVendorList());
-	}
 }

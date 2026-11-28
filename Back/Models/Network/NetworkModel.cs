@@ -1,34 +1,24 @@
 using System;
 using System.Diagnostics;
-using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 
-using Back.Models.Common;
 using Back.Models.Network.ResponseDto;
-
-using CsvHelper;
-using CsvHelper.Configuration;
 
 using Database.Tables;
 
 using DataBase;
 
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Back.Models.Network; 
-public class NetworkModel(ILogger<NetworkModel> logger, HomeServerDbContext db, IHttpClientFactory clientFactory, Updater updater, IServiceScopeFactory serviceScopeFactory, IConfiguration configuration) {
+public class NetworkModel(ILogger<NetworkModel> logger, HomeServerDbContext db, IHttpClientFactory clientFactory, IConfiguration configuration) {
 	private readonly ILogger<NetworkModel> _logger = logger;
 	private readonly HomeServerDbContext _db = db;
 	private readonly IHttpClientFactory _clientFactory = clientFactory;
-	private readonly Updater _updater = updater;
-	private readonly IServiceScope _scope = serviceScopeFactory.CreateScope();
 	private readonly string _dhcpLeasesUrl = configuration.GetSection("DhcpLeasesUrl").Get<string>()!;
 
 	public bool SendMagicPacket(string target) {
@@ -79,45 +69,6 @@ public class NetworkModel(ILogger<NetworkModel> logger, HomeServerDbContext db, 
 		}
 
 		return result;
-	}
-
-	public int UpdateVendorList() {
-		return this._updater.Update(async progress => {
-			this._logger.LogInformation("ベンダーリストの更新");
-			progress.Report(1);
-			IDbContextTransaction? transaction = null;
-			try {
-				var client = this._clientFactory.CreateClient();
-				var csvByteArray = await client.GetByteArrayAsync("https://standards-oui.ieee.org/oui/oui.csv");
-
-				this._logger.LogInformation("ベンダーリストのダウンロード完了[{bytes}]bytes", csvByteArray.Length);
-				progress.Report(90);
-				using var reader = new StreamReader(new MemoryStream(csvByteArray));
-				using var csv = new CsvReader(reader, new CsvConfiguration(CultureInfo.CurrentCulture));
-				await csv.ReadAsync();
-				csv.ReadHeader();
-				var db = this._scope.ServiceProvider.GetService<HomeServerDbContext>() ?? throw new Exception($"{typeof(HomeServerDbContext).FullName}取得失敗");
-				transaction = await db.Database.BeginTransactionAsync();
-				await db.Database.ExecuteSqlRawAsync($"DELETE FROM {nameof(db.MacAddressVendors)};");
-				this._logger.LogInformation("ベンダーリストDBクリア");
-				var records = csv.GetRecords<MacAddressVendor>().GroupBy(x => x.Assignment).Select(x => x.First()).ToArray();
-				await db.MacAddressVendors.AddRangeAsync(records);
-				this._logger.LogInformation("ベンダーリスト追加完了[{length}]", records.Length);
-				progress.Report(99);
-
-				await db.SaveChangesAsync();
-				await transaction.CommitAsync();
-				progress.Report(100);
-				this._logger.LogInformation("ベンダーリストの更新完了");
-			} catch (Exception e) {
-				if (transaction != null) {
-					await transaction.RollbackAsync();
-				}
-				progress.Report(100);
-				this._logger.LogWarning("{log}",e.ToString());
-				throw;
-			}
-		});
 	}
 
 }
