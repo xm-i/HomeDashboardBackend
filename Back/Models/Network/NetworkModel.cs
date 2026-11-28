@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
 using Back.Models.Network.ResponseDto;
@@ -47,28 +50,61 @@ public class NetworkModel(ILogger<NetworkModel> logger, HomeServerDbContext db, 
 
 	public async Task<DhcpLease[]> GetDhcpLeasesAsync() {
 		var client = this._clientFactory.CreateClient();
-		var leasesString = await client.GetStringAsync(this._dhcpLeasesUrl);
+		var apiLeases = await client.GetFromJsonAsync<DhcpLeaseApiItem[]>(this._dhcpLeasesUrl) ?? [];
 
-		var result = leasesString
-			.Split("\n")
-			.Where(x => !string.IsNullOrWhiteSpace(x))
-			.Select(x => x.Split(" "))
-			.Select(x =>
-				new DhcpLease(
-					DateTimeOffset.FromUnixTimeSeconds(long.Parse(x[0])).LocalDateTime.ToString(),
-					x[1],
-					x[2],
-					x[3],
-					x[4]))
+		var result = apiLeases
+			.Select(x => new DhcpLease(
+				x.Expiry ?? string.Empty,
+				x.Mac ?? string.Empty,
+				x.Ip ?? string.Empty,
+				x.Host ?? string.Empty,
+				x.ClientId ?? string.Empty))
 			.ToArray();
 
+		if (result.Length == 0) {
+			return result;
+		}
+
+		int[] prefixLengths = [9, 7, 6];
+		var prefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		foreach (var row in result) {
-			row.Vendor = await this._db
-				.MacAddressVendors
-				.FirstOrDefaultAsync(x => row.MacAddress.Replace(":", "").StartsWith(x.Assignment, StringComparison.OrdinalIgnoreCase));
+			var cleanMac = NormalizeMac(row.MacAddress);
+			foreach (var len in prefixLengths) {
+				if (cleanMac.Length >= len) {
+					prefixes.Add(cleanMac[..len]);
+				}
+			}
+		}
+
+		if (prefixes.Count > 0) {
+			var vendors = await this._db.MacAddressVendors
+				.AsNoTracking()
+				.Where(x => prefixes.Contains(x.Assignment))
+				.ToDictionaryAsync(x => x.Assignment, StringComparer.OrdinalIgnoreCase);
+
+			foreach (var row in result) {
+				var cleanMac = NormalizeMac(row.MacAddress);
+				foreach (var len in prefixLengths) {
+					if (cleanMac.Length >= len && vendors.TryGetValue(cleanMac[..len], out var vendor)) {
+						row.Vendor = vendor;
+						break;
+					}
+				}
+			}
 		}
 
 		return result;
 	}
+
+	private static string NormalizeMac(string macAddress) {
+		return macAddress.Replace(":", string.Empty).Replace("-", string.Empty).ToUpperInvariant();
+	}
+
+	private sealed record DhcpLeaseApiItem(
+		[property: JsonPropertyName("expiry")] string? Expiry,
+		[property: JsonPropertyName("mac")] string? Mac,
+		[property: JsonPropertyName("ip")] string? Ip,
+		[property: JsonPropertyName("host")] string? Host,
+		[property: JsonPropertyName("client_id")] string? ClientId);
 
 }
