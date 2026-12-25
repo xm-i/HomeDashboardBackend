@@ -23,9 +23,9 @@ public class DailyAssetProgress {
 	}
 
 	/// <summary>
-	/// 当日最終レート
+	/// 当日最終レート (株価の記録がまだない日はnull)
 	/// </summary>
-	public double Rate {
+	public double? Rate {
 		get;
 		set;
 	}

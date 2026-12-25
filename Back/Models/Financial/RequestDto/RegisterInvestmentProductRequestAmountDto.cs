@@ -12,7 +12,7 @@ public class RegisterInvestmentProductRequestAmountDto {
 	}
 
 	/// <summary>
-	/// 投資商品取得量ID
+	/// 投資商品取得量ID (0:新規登録)
 	/// </summary>
 	public int InvestmentProductAmountId {
 		get;

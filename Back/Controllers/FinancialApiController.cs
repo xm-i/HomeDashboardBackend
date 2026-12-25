@@ -57,24 +57,54 @@ public class FinancialApiController(FinancialModel financial) : ControllerBase {
 	}
 
 	/// <summary>
-	/// 投資商品情報登録
+	/// 投資商品情報登録・更新
 	/// </summary>
 	[HttpPost]
 	[ActionName("post-register-investment-product")]
-	public async Task<JsonResult> PostRegisterInvestmentProduct([FromBody] RegisterInvestmentProductRequestDto dto) {
-		await this._financial.RegisterInvestmentProduct(dto);
+	public async Task<IActionResult> PostRegisterInvestmentProduct([FromBody] RegisterInvestmentProductRequestDto dto) {
+		if (!await this._financial.RegisterInvestmentProduct(dto)) {
+			return this.NotFound();
+		}
 		return new JsonResult(new {
 			Result = true
 		});
 	}
 
 	/// <summary>
-	/// 投資商品取得量登録
+	/// 投資商品削除
+	/// </summary>
+	[HttpPost]
+	[ActionName("post-delete-investment-product")]
+	public async Task<IActionResult> PostDeleteInvestmentProduct([FromBody] DeleteInvestmentProductRequestDto dto) {
+		if (!await this._financial.DeleteInvestmentProduct(dto)) {
+			return this.Conflict();
+		}
+		return new JsonResult(new {
+			Result = true
+		});
+	}
+
+	/// <summary>
+	/// 投資商品取得量登録・更新
 	/// </summary>
 	[HttpPost]
 	[ActionName("post-register-investment-product-amount")]
-	public async Task<JsonResult> PostRegisterInvestmentProductAmount([FromBody] RegisterInvestmentProductRequestAmountDto dto) {
-		await this._financial.RegisterInvestmentProductAmount(dto);
+	public async Task<IActionResult> PostRegisterInvestmentProductAmount([FromBody] RegisterInvestmentProductRequestAmountDto dto) {
+		if (!await this._financial.RegisterInvestmentProductAmount(dto)) {
+			return this.NotFound();
+		}
+		return new JsonResult(new {
+			Result = true
+		});
+	}
+
+	/// <summary>
+	/// 投資商品取得量削除
+	/// </summary>
+	[HttpPost]
+	[ActionName("post-delete-investment-product-amount")]
+	public async Task<JsonResult> PostDeleteInvestmentProductAmount([FromBody] DeleteInvestmentProductAmountRequestDto dto) {
+		await this._financial.DeleteInvestmentProductAmount(dto);
 		return new JsonResult(new {
 			Result = true
 		});
@@ -160,5 +190,15 @@ public class FinancialApiController(FinancialModel financial) : ControllerBase {
 	[ActionName("get-trading-account-detail")]
 	public async Task<JsonResult> GetTradingAccountDetailAsync(int tradingAccountId) {
 		return new JsonResult(await this._financial.GetTradingAccountDetailAsync(tradingAccountId));
+	}
+
+	/// <summary>
+	/// 財務データの最終日取得
+	/// </summary>
+	/// <returns>家計簿・株価・為替レートの最終日</returns>
+	[HttpGet]
+	[ActionName("get-latest-data-dates")]
+	public async Task<JsonResult> GetLatestDataDatesAsync() {
+		return new JsonResult(await this._financial.GetLatestDataDatesAsync());
 	}
 }

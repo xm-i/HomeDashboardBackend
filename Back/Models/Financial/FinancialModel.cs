@@ -70,9 +70,22 @@ public class FinancialModel {
 				Amount = investmentAmounts[x > lastDate ? lastDate : x],
 				Category = "証券",
 				Institution = "証券"
-			});
+			})
+			.ToArray();
 
-		return [.. assets.Concat(investmentAssets).OrderBy(x => x.Date).ThenBy(x => x.Category).ThenBy(x => x.Institution)];
+		// 逆に家計簿の取得が止まっていると、証券だけの日ができる。その日は家計簿の最終日の資産を引き継ぐ。
+		var lastAssetDate = await this._db.MfAssets.Where(x => x.Date <= to).MaxAsync(x => (DateOnly?)x.Date);
+		var lastAssets = await this._db.MfAssets.Where(x => x.Date == lastAssetDate).ToArrayAsync();
+		var carriedAssets = investmentAssets
+			.Where(x => x.Date > lastAssetDate)
+			.SelectMany(x => lastAssets.Select(a => new MfAsset() {
+				Date = x.Date,
+				Amount = a.Amount,
+				Category = a.Category,
+				Institution = a.Institution
+			}));
+
+		return [.. assets.Concat(investmentAssets).Concat(carriedAssets).OrderBy(x => x.Date).ThenBy(x => x.Category).ThenBy(x => x.Institution)];
 	}
 
 
@@ -108,32 +121,65 @@ public class FinancialModel {
 	}
 
 	/// <summary>
-	/// 投資商品情報登録
+	/// 投資商品情報登録・更新
 	/// </summary>
 	/// <param name="dto">DTO</param>
-	public async Task RegisterInvestmentProduct(RegisterInvestmentProductRequestDto dto) {
-		await this._db.InvestmentProducts.AddAsync(new InvestmentProduct {
-			Name = dto.Name,
-			Key = dto.Key,
-			Type = dto.Type,
-			Category = dto.Category,
-			InvestmentCurrencyUnitId = dto.CurrencyUnitId,
-			Enable = true
-		});
+	/// <returns>true:成功/false:更新対象なし</returns>
+	public async Task<bool> RegisterInvestmentProduct(RegisterInvestmentProductRequestDto dto) {
+		InvestmentProduct? record;
+		if (dto.InvestmentProductId == 0) {
+			record = new InvestmentProduct();
+			await this._db.InvestmentProducts.AddAsync(record);
+		} else {
+			record = await this._db.InvestmentProducts.SingleOrDefaultAsync(x => x.InvestmentProductId == dto.InvestmentProductId);
+			if (record == null) {
+				return false;
+			}
+		}
+		record.Name = dto.Name;
+		record.Key = dto.Key;
+		record.Type = dto.Type;
+		record.Category = dto.Category;
+		record.InvestmentCurrencyUnitId = dto.CurrencyUnitId;
+		record.Enable = dto.Enable;
 		await this._db.SaveChangesAsync();
+		return true;
 	}
 
 	/// <summary>
-	/// 投資商品取得量登録
+	/// 投資商品削除
+	/// </summary>
+	/// <remarks>
+	/// 取得量が残っている商品は削除しない。
+	/// </remarks>
+	/// <param name="dto">DTO</param>
+	/// <returns>true:成功/false:取得量が残っているため削除不可</returns>
+	public async Task<bool> DeleteInvestmentProduct(DeleteInvestmentProductRequestDto dto) {
+		await using var transaction = await this._db.Database.BeginTransactionAsync();
+		if (await this._db.InvestmentProductAmounts.AnyAsync(x => x.InvestmentProductId == dto.InvestmentProductId)) {
+			return false;
+		}
+		await this._db.InvestmentProductRates.Where(x => x.InvestmentProductId == dto.InvestmentProductId).ExecuteDeleteAsync();
+		await this._db.InvestmentProducts.Where(x => x.InvestmentProductId == dto.InvestmentProductId).ExecuteDeleteAsync();
+		await transaction.CommitAsync();
+		return true;
+	}
+
+	/// <summary>
+	/// 投資商品取得量登録・更新
 	/// </summary>
 	/// <param name="dto">DTO</param>
-	public async Task RegisterInvestmentProductAmount(RegisterInvestmentProductRequestAmountDto dto) {
+	/// <returns>true:成功/false:更新対象なし</returns>
+	public async Task<bool> RegisterInvestmentProductAmount(RegisterInvestmentProductRequestAmountDto dto) {
 		var date = DateOnly.Parse(dto.Date);
 		await using var transaction = await this._db.Database.BeginTransactionAsync();
 		var record = await this._db.InvestmentProductAmounts
 			.FirstOrDefaultAsync(x =>
 			x.InvestmentProductId == dto.InvestmentProductId && x.InvestmentProductAmountId == dto.InvestmentProductAmountId);
 		if (record == null) {
+			if (dto.InvestmentProductAmountId != 0) {
+				return false;
+			}
 			var max = this._db
 				.InvestmentProductAmounts
 				.Where(x => x.InvestmentProductId == dto.InvestmentProductId)
@@ -158,6 +204,18 @@ public class FinancialModel {
 
 		await this._db.SaveChangesAsync();
 		await transaction.CommitAsync();
+		return true;
+	}
+
+	/// <summary>
+	/// 投資商品取得量削除
+	/// </summary>
+	/// <param name="dto">DTO</param>
+	public async Task DeleteInvestmentProductAmount(DeleteInvestmentProductAmountRequestDto dto) {
+		await this._db
+			.InvestmentProductAmounts
+			.Where(x => x.InvestmentProductId == dto.InvestmentProductId && x.InvestmentProductAmountId == dto.InvestmentProductAmountId)
+			.ExecuteDeleteAsync();
 	}
 
 	/// <summary>
@@ -191,11 +249,15 @@ public class FinancialModel {
 					Enable = x.Enable,
 					Amount = x.InvestmentProductAmounts.Sum(ipa => ipa.Amount),
 					AverageRate = x.InvestmentProductAmounts.Sum(ipa => ipa.Amount) == 0 ? 0 : x.InvestmentProductAmounts.Sum(ipa => ipa.Amount * ipa.Price) / x.InvestmentProductAmounts.Sum(ipa => ipa.Amount),
-					LatestRate = (double?)x.InvestmentProductRates.OrderByDescending(ipr => ipr.Date).First().Value ?? 0
+					LatestRate = (double?)x.InvestmentProductRates.OrderByDescending(ipr => ipr.Date).First().Value ?? 0,
+					LatestRateDate = x.InvestmentProductRates.Max(ipr => (DateOnly?)ipr.Date)
 				})
 				.FirstAsync();
+		if (result.LatestRateDate == null) {
+			result.LatestRate = result.AverageRate;
+		}
 
-		var latestRate = (await this._db.InvestmentProductRates.Where(x => x.InvestmentProductId == investmentProductId).ToArrayAsync()).MaxBy(x => x.Date)?.Value ?? 0;
+		var latestRate = (await this._db.InvestmentProductRates.Where(x => x.InvestmentProductId == investmentProductId).ToArrayAsync()).MaxBy(x => x.Date)?.Value;
 		result.InvestmentProductRateList = await this._db.InvestmentProductRates.Where(x => x.InvestmentProductId == investmentProductId).Select(x => new GetInvestmentProductDetailDto.InvestmentProductRate {
 			Date = x.Date,
 			Rate = x.Value
@@ -215,7 +277,9 @@ public class FinancialModel {
 					Date = x.Amounts.Date,
 					Amount = x.Amounts.Amount,
 					Price = x.Amounts.Price,
-					LatestRate = latestRate,
+					LatestRate = latestRate ?? x.Amounts.Price,
+					TradingAccountId = x.Amounts.TradingAccountId,
+					TradingAccountCategoryId = x.Amounts.TradingAccountCategoryId,
 					TradingAccountName = x.Amounts.TradingAccount.Name,
 					TradingAccountLogo = x.Amounts.TradingAccount.Logo,
 					TradingAccountCategoryName = x.TradingAccountCategoryName
@@ -246,7 +310,7 @@ public class FinancialModel {
 					Date = x.Amounts.Date,
 					Amount = x.Amounts.Amount,
 					Price = x.Amounts.Price,
-					LatestRate = x.Amounts.InvestmentProduct.InvestmentProductRates.OrderByDescending(x => x.Date).First().Value
+					LatestRate = (double?)x.Amounts.InvestmentProduct.InvestmentProductRates.OrderByDescending(x => x.Date).First().Value ?? x.Amounts.Price
 				})
 				.OrderByDescending(x => x.Date)
 				.ToArrayAsync();
@@ -269,6 +333,7 @@ public class FinancialModel {
 							AverageRate = x.InvestmentProductAmounts.Where(x => x.TradingAccountId == tradingAccountId).Sum(ipa => ipa.Amount) == 0 ? 0 : x.InvestmentProductAmounts.Where(x => x.TradingAccountId == tradingAccountId).Sum(ipa => ipa.Amount * ipa.Price) / x.InvestmentProductAmounts.Where(x => x.TradingAccountId == tradingAccountId).Sum(ipa => ipa.Amount),
 							LatestRate = (double?)x.InvestmentProductRates.OrderByDescending(ipr => ipr.Date).First().Value ?? 0,
 						},
+						HasRate = x.InvestmentProductRates.Any(),
 						CategoryListSource = x.InvestmentProductAmounts
 						.Where(x => x.TradingAccountId == tradingAccountId)
 						.ToArray()
@@ -281,6 +346,9 @@ public class FinancialModel {
 		}).ToArrayAsync();
 
 		foreach (var summary in amountListSummaryWithCategoryListSource) {
+			if (!summary.HasRate) {
+				summary.Summary.LatestRate = summary.Summary.AverageRate;
+			}
 			summary.Summary.TradingAccountCategoryDetailAmountList = summary.CategoryListSource
 				.GroupBy(x => x.TradingAccountCategoryId)
 				.Select(x => new GetTradingAccountDetailDto.TradingAccountDetailAmountSummary.TradingAccountCategoryDetailAmount {
@@ -328,7 +396,7 @@ public class FinancialModel {
 					rate = x.InvestmentCurrencyRates.OrderByDescending(r => r.Date).First().Value
 				})
 				.ToArrayAsync();
-		return [.. (await
+		var products = await
 			this._db
 				.InvestmentProducts
 				.Include(x => x.InvestmentProductRates)
@@ -343,10 +411,14 @@ public class FinancialModel {
 					Enable = x.Enable,
 					Amount = x.InvestmentProductAmounts.Sum(ipa => ipa.Amount),
 					AverageRate = x.InvestmentProductAmounts.Sum(ipa => ipa.Amount) == 0 ? 0 : x.InvestmentProductAmounts.Sum(ipa => ipa.Amount * ipa.Price) / x.InvestmentProductAmounts.Sum(ipa => ipa.Amount),
-					LatestRate = (double?)x.InvestmentProductRates.OrderByDescending(ipr => ipr.Date).First().Value ?? 0
+					LatestRate = (double?)x.InvestmentProductRates.OrderByDescending(ipr => ipr.Date).First().Value ?? 0,
+					LatestRateDate = x.InvestmentProductRates.Max(ipr => (DateOnly?)ipr.Date)
 				})
-				.ToArrayAsync()
-				).OrderByDescending(x => x.Amount * x.LatestRate * rates.First(r => r.id == x.CurrencyUnitId).rate)];
+				.ToArrayAsync();
+		foreach (var product in products.Where(x => x.LatestRateDate == null)) {
+			product.LatestRate = product.AverageRate;
+		}
+		return [.. products.OrderByDescending(x => x.Amount * x.LatestRate * rates.First(r => r.id == x.CurrencyUnitId).rate)];
 	}
 
 	public async Task<GetInvestmentCurrencyUnitListResponseDto[]> GetInvestmentCurrencyUnitList() {
@@ -410,7 +482,8 @@ public class FinancialModel {
 						CurrencyUnitId = x.InvestmentCurrencyUnitId,
 						DailyRates = x.DailyAssetProgresses.Where(y => y.Date >= from && y.Date <= to).OrderBy(y => y.Date).Select(y => new DailyRate {
 							Date = y.Date,
-							Rate = y.Rate,
+							// 最初の株価より前に買った日は株価がないので、取得価格で評価する
+							Rate = y.Rate ?? y.AverageRate,
 							Amount = y.Amount,
 							AverageRate = y.AverageRate,
 							CurrencyRate = y.CurrencyRate
@@ -418,5 +491,37 @@ public class FinancialModel {
 					}).ToArrayAsync()
 		};
 		return result;
+	}
+
+	/// <summary>
+	/// 財務データの最終日取得
+	/// </summary>
+	/// <remarks>
+	/// バッチの取得が止まっていないかを画面で確認するために使う。
+	/// 株価・為替は、保有中で取得対象になっている商品だけを見る。
+	/// </remarks>
+	/// <returns>財務データの最終日</returns>
+	public async Task<GetLatestDataDatesResponseDto> GetLatestDataDatesAsync() {
+		var products = await this._db
+			.InvestmentProducts
+			.Where(x => x.Enable && x.InvestmentProductAmounts.Sum(ipa => ipa.Amount) != 0)
+			.Select(x => new {
+				x.InvestmentCurrencyUnitId,
+				RateDate = x.InvestmentProductRates.Max(ipr => (DateOnly?)ipr.Date)
+			})
+			.ToArrayAsync();
+		var currencyUnitIds = products.Select(x => x.InvestmentCurrencyUnitId).Distinct().ToArray();
+		// Keyのない通貨（日本円）はレートの取得対象外
+		var currencyRateDates = await this._db
+			.InvestmentCurrencyUnits
+			.Where(x => x.Key != null && currencyUnitIds.Contains(x.Id))
+			.Select(x => x.InvestmentCurrencyRates.Max(icr => (DateOnly?)icr.Date))
+			.ToArrayAsync();
+
+		return new GetLatestDataDatesResponseDto {
+			AssetDate = await this._db.MfAssets.MaxAsync(x => (DateOnly?)x.Date),
+			InvestmentRateDate = products.Min(x => x.RateDate),
+			CurrencyRateDate = currencyRateDates.Min()
+		};
 	}
 }

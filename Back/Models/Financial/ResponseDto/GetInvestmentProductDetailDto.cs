@@ -61,6 +61,22 @@ public class GetInvestmentProductDetailDto: GetInvestmentProductListResponseDto 
 		}
 
 		/// <summary>
+		/// 口座ID
+		/// </summary>
+		public int TradingAccountId {
+			get;
+			set;
+		}
+
+		/// <summary>
+		/// 預り区分ID
+		/// </summary>
+		public int TradingAccountCategoryId {
+			get;
+			set;
+		}
+
+		/// <summary>
 		/// 証券口座名
 		/// </summary>
 		public string TradingAccountName {

@@ -62,6 +62,16 @@ public class NetworkApiController(NetworkModel networkModel) : ControllerBase {
 	}
 
 	/// <summary>
+	/// Wake on LANの対象機器の起動状態を取得
+	/// </summary>
+	/// <returns>対象機器ごとの起動状態</returns>
+	[HttpGet]
+	[ActionName("get-wake-on-lan-target-statuses")]
+	public async Task<JsonResult> GetWakeOnLanTargetStatuses() {
+		return new JsonResult(await this._networkModel.GetWakeOnLanTargetStatusesAsync());
+	}
+
+	/// <summary>
 	/// dnsmasq leasesの取得
 	/// </summary>
 	/// <returns>DHCP払い出しリスト</returns>

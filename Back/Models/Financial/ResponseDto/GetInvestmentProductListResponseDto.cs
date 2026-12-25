@@ -1,3 +1,5 @@
+using System;
+
 namespace Back.Models.Financial.ResponseDto; 
 public class GetInvestmentProductListResponseDto {
 	/// <summary>
@@ -58,9 +60,17 @@ public class GetInvestmentProductListResponseDto {
 	}
 
 	/// <summary>
-	/// 最新レート
+	/// 最新レート (株価を一度も取得していない場合は平均取得価格)
 	/// </summary>
 	public double LatestRate {
+		get;
+		set;
+	}
+
+	/// <summary>
+	/// 最新レートの日付 (株価を一度も取得していない場合はnull)
+	/// </summary>
+	public DateOnly? LatestRateDate {
 		get;
 		set;
 	}
