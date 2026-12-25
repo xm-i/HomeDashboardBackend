@@ -41,8 +41,15 @@ public class FinancialModel {
 	/// <returns>資産推移データ</returns>
 	public async Task<MfAsset[]> GetAssetsAsync(DateOnly from, DateOnly to) {
 		var assets = await this._db.MfAssets.Where(x => from <= x.Date && to >= x.Date).ToArrayAsync();
-		var ia = await this.GetInvestmentAssetsAsync(from, to);
-		var investmentAssets = ia
+
+		// 証券の評価額は株価のある最終日までしかない。土日など、それより後の日は最終日の評価額を引き継ぐ。
+		var lastRateDate = await this._db.DailyAssetProgresses.Where(x => x.Date <= to).MaxAsync(x => (DateOnly?)x.Date);
+		if (lastRateDate is not { } lastDate) {
+			return [.. assets.OrderBy(x => x.Date).ThenBy(x => x.Category).ThenBy(x => x.Institution)];
+		}
+
+		var ia = await this.GetInvestmentAssetsAsync(lastDate < from ? lastDate : from, to);
+		var investmentAmounts = ia
 			.InvestmentAssetProducts
 			.SelectMany(x =>
 				x.DailyRates.Select(dr => new { DailyRate = dr, x.CurrencyUnitId })
@@ -53,9 +60,14 @@ public class FinancialModel {
 				};
 			})
 			.GroupBy(x => x.Date)
+			.ToDictionary(x => x.Key, x => x.Sum(x => x.Amount));
+		var investmentAssets = investmentAmounts
+			.Keys
+			.Where(x => x >= from)
+			.Union(assets.Select(x => x.Date).Where(x => x > lastDate))
 			.Select(x => new MfAsset() {
-				Date = x.Key,
-				Amount = x.Sum(x => x.Amount),
+				Date = x,
+				Amount = investmentAmounts[x > lastDate ? lastDate : x],
 				Category = "証券",
 				Institution = "証券"
 			});
@@ -72,6 +84,9 @@ public class FinancialModel {
 	/// <returns>資産推移データ</returns>
 	public async Task<MfAsset[]> GetLatestAssetAsync(DateOnly from, DateOnly to) {
 		var assets = await this.GetAssetsAsync(from, to);
+		if (assets.Length == 0) {
+			return [];
+		}
 		var max = assets.Max(x => x.Date);
 		return assets.Where(x => x.Date == max).ToArray();
 	}
@@ -387,14 +402,13 @@ public class FinancialModel {
 		var result = new GetInvestmentAssetResponseDto {
 			InvestmentAssetProducts = await this._db
 				.InvestmentProducts
-				.Include(x => x.DailyAssetProgresses.Where(x => x.Date >= from && x.Date <= to))
 				.Select(x =>
 					new InvestmentAssetProduct {
 						InvestmentProductId = x.InvestmentProductId,
 						Name = x.Name,
 						Category = x.Category,
 						CurrencyUnitId = x.InvestmentCurrencyUnitId,
-						DailyRates = x.DailyAssetProgresses.Select(y => new DailyRate {
+						DailyRates = x.DailyAssetProgresses.Where(y => y.Date >= from && y.Date <= to).OrderBy(y => y.Date).Select(y => new DailyRate {
 							Date = y.Date,
 							Rate = y.Rate,
 							Amount = y.Amount,
