@@ -4,6 +4,14 @@ namespace Back.Models.Financial.RequestDto;
 /// </summary>
 public class RegisterInvestmentProductRequestDto {
 	/// <summary>
+	/// 投資商品ID (0:新規登録)
+	/// </summary>
+	public int InvestmentProductId {
+		get;
+		set;
+	}
+
+	/// <summary>
 	/// 投資商品名
 	/// </summary>
 	public string Name {
@@ -43,4 +51,11 @@ public class RegisterInvestmentProductRequestDto {
 		set;
 	}
 
+	/// <summary>
+	/// 有効 (株価の取得対象とするか)
+	/// </summary>
+	public bool Enable {
+		get;
+		set;
+	} = true;
 }
